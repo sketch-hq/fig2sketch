@@ -57,6 +57,8 @@ BLEND_MODE = {
     "SATURATION": BlendMode.SATURATION,
     "COLOR": BlendMode.COLOR,
     "LUMINOSITY": BlendMode.LUMINOSITY,
+    # Figma renamed the Luminosity blend mode to Luminance in newer documents
+    "LUMINANCE": BlendMode.LUMINOSITY,
 }
 
 GLASS_RADIUS_SCALING_FACTOR = 0.5
@@ -206,13 +208,24 @@ def convert_fill(fig_node: dict, fig_fill: dict) -> Fill:
                 opacity=fig_fill.get("opacity", 1),
                 blendMode=BLEND_MODE[fig_fill.get("blendMode", "NORMAL")],
             )
-        case _:
+        case {"type": paint_type} if is_gradient(paint_type):
             return Fill.Gradient(
                 convert_gradient(fig_node, fig_fill),
                 isEnabled=fig_fill["visible"],
                 opacity=fig_fill.get("opacity", 1),
                 blendMode=BLEND_MODE[fig_fill.get("blendMode", "NORMAL")],
             )
+        case {"type": paint_type}:
+            # PATTERN and CUSTOM (custom effect) paints have no Sketch equivalent
+            utils.log_conversion_warning("STY007", fig_node, props=paint_type)
+            return Fill.Color(Color(red=0, green=0, blue=0, alpha=0), isEnabled=False)
+        case _:
+            utils.log_conversion_warning("STY007", fig_node, props="unknown")
+            return Fill.Color(Color(red=0, green=0, blue=0, alpha=0), isEnabled=False)
+
+
+def is_gradient(paint_type: Optional[str]) -> bool:
+    return isinstance(paint_type, str) and paint_type.startswith("GRADIENT")
 
 
 def is_cropped_image(fig_fill: dict) -> bool:
@@ -312,7 +325,8 @@ def convert_color(color: dict, opacity: Optional[float] = None) -> Color:
 
 def convert_gradient(fig_node: dict, fig_fill: dict) -> Gradient:
     # Convert positions depending on the gradient type
-    mat = fig_fill["transform"]
+    # Newer fig files omit the transform when the gradient uses the default one
+    mat = fig_fill.get("transform", Matrix([[1, 0, 0], [0, 1, 0], [0, 0, 1]]))
 
     invmat = mat.inv()
 
@@ -357,9 +371,7 @@ def convert_gradient(fig_node: dict, fig_fill: dict) -> Gradient:
         )
     else:
         # Angular gradients don't allow positioning, but we can at least rotate them
-        rotation_offset = (
-            math.atan2(-fig_fill["transform"][1][0], fig_fill["transform"][0][0]) / 2 / math.pi
-        )
+        rotation_offset = math.atan2(-mat[1][0], mat[0][0]) / 2 / math.pi
 
         return Gradient.Angular(stops=convert_stops(fig_fill["stops"], rotation_offset))
 
