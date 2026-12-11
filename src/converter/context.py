@@ -55,6 +55,8 @@ class Context:
         self.symbols_page: Optional[Page] = None
         self._node_by_id = id_map
         self._used_fonts: Dict[Tuple[str, str], Tuple[IO[bytes], str]] = {}
+        # A failed webfont request is remembered for the rest of the document, not beyond
+        font.reset_webfont_state()
         self._component_symbols = (
             {s: False for s in find_symbols(components_page)} if components_page else {}
         )
