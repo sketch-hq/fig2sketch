@@ -1,6 +1,8 @@
 import dataclasses
 from unittest.mock import ANY
 
+import pytest
+
 from converter import tree
 from converter.context import context
 from converter.style import *
@@ -157,6 +159,33 @@ class TestConvertFill:
             GradientStop(color=SKETCH_COLOR[1], position=0.275),
             GradientStop(color=SKETCH_COLOR[2], position=0.87499),
         ]
+
+    def test_gradient_without_transform(self):
+        # Newer fig files leave the transform out when the gradient uses the default one
+        fill = convert_fill(
+            {},
+            {
+                "type": "GRADIENT_LINEAR",
+                "stops": [
+                    {"color": FIG_COLOR[0], "position": 0},
+                    {"color": FIG_COLOR[1], "position": 1},
+                ],
+                "visible": True,
+            },
+        )
+
+        assert fill.fillType == FillType.GRADIENT
+        assert getattr(fill.gradient, "from") == Point(0, 0.5)
+        assert fill.gradient.to == Point(1, 0.5)
+
+    def test_unsupported_fill_type_is_disabled(self, warnings):
+        fig = {**FIG_BASE, "fillPaints": [{"type": "PATTERN", "visible": True}]}
+
+        fill = convert_fill(fig, {"type": "PATTERN", "visible": True})
+
+        assert fill.fillType == FillType.COLOR
+        assert not fill.isEnabled
+        warnings.assert_called_once_with("STY007", fig, props="PATTERN")
 
     def test_offset_gradient(self):
         """A gradient with the first stop position != 0 or last stop != 1.
@@ -626,3 +655,34 @@ class TestUnsupportedEffectsInTree:
         assert len(text_layers) == 2
         warnings.assert_any_call("STY006", ANY, props=["NOISE"])
         warnings.assert_any_call("STY006", ANY, props=["GRAIN"])
+
+
+class TestUnsupportedFills:
+    def test_paint_without_type_is_disabled(self, warnings):
+        fill = convert_fill({**FIG_BASE, "guid": (1, 1)}, {"visible": True})
+
+        assert fill.fillType == FillType.COLOR
+        assert not fill.isEnabled
+        warnings.assert_called_once_with("STY007", ANY, props="unknown")
+
+    def test_custom_paint_is_disabled(self, warnings):
+        fill = convert_fill({**FIG_BASE, "guid": (1, 2)}, {"type": "CUSTOM", "visible": True})
+
+        assert fill.fillType == FillType.COLOR
+        assert not fill.isEnabled
+        warnings.assert_called_once_with("STY007", ANY, props="CUSTOM")
+
+
+class TestUnsupportedLayerTypeInTree:
+    def test_unknown_layer_type_is_skipped(self, warnings):
+        page = tree.convert_node(
+            {
+                **FIG_BASE,
+                "type": "CANVAS",
+                "children": [{**FIG_BASE, "guid": (1, 2), "type": "SHAPE_WITH_TEXT"}],
+            },
+            "DOCUMENT",
+        )
+
+        assert page.layers == []
+        warnings.assert_called_once_with("LAY001", ANY)

@@ -2,7 +2,7 @@ import pytest
 from .base import *
 from converter import prototype, tree, base
 from converter import utils
-from sketchformat.layer_common import PrototypeScrolling, SizingBehaviour
+from sketchformat.layer_common import ClippingMaskMode, PrototypeScrolling, SizingBehaviour
 from sketchformat.style import *
 from unittest.mock import ANY
 from converter.context import context
@@ -182,3 +182,17 @@ class TestInheritStyle:
 
         assert fig["fontName"] == FIG_TEXT_STYLE["fontName"]
         assert fig["fontSize"] == 12
+
+
+class TestMasking:
+    def test_alpha_mask(self, warnings):
+        fig = {**FIG_BASE, "mask": True, "maskType": "ALPHA"}
+
+        assert base.masking(fig)["clippingMaskMode"] == ClippingMaskMode.ALPHA
+        warnings.assert_not_called()
+
+    def test_luminance_mask_is_converted_to_alpha(self, warnings):
+        fig = {**FIG_BASE, "mask": True, "maskType": "LUMINANCE"}
+
+        assert base.masking(fig)["clippingMaskMode"] == ClippingMaskMode.ALPHA
+        warnings.assert_called_once_with("MASK001", fig, props="LUMINANCE")

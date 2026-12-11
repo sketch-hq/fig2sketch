@@ -124,7 +124,7 @@ def convert_node(fig_node: dict, parent_type: str) -> AbstractLayer:
     logging.debug(f"{type_}: {name} {fig_node['guid']}")
 
     try:
-        sketch_item = CONVERTERS[type_](fig_node)
+        sketch_item = CONVERTERS.get(type_, ignored_layer_type)(fig_node)
     except Fig2SketchNodeChanged:
         # The fig_node was modified, retry converting with the new values
         # This happens on instance detaching
