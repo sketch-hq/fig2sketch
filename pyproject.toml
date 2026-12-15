@@ -1,10 +1,10 @@
 [project]
 name = "fig2sketch"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dynamic = ["version"]
 dependencies = [
-    "Pillow==12.3.0",
+    "Pillow==13.0.0",
     "fonttools==4.61.0",
     "appdirs==1.4.4",
     "zstd==1.5.5.1",
