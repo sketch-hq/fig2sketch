@@ -1,18 +1,29 @@
-import pytest
-import tempfile
-import fig2sketch
-from zipfile import ZipFile
 import json
-from converter import utils
-from unittest.mock import ANY
 import re
+from io import BytesIO
+from unittest.mock import ANY, patch
+from zipfile import ZipFile
+
+import pytest
+
+import fig2sketch
+from converter import font, utils
+
+INTER_FONT_PATH = "fonts/a17568d94a81c874ad84a5c072af9b55a393eac6"
+
+
+def get_fixture_font(family, subfamily):
+    if (family, subfamily) == ("Inter", "Regular"):
+        return BytesIO(b"Inter Regular test font"), "Inter-Regular"
+    raise font.FontNotFoundError((family, subfamily))
 
 
 @pytest.fixture(scope="module")
 def sketch_doc(tmp_path_factory):
-    out_path = f'{tmp_path_factory.mktemp("structure")}/out.sketch'
+    out_path = f"{tmp_path_factory.mktemp('structure')}/out.sketch"
     args = fig2sketch.parse_args(["tests/data/structure.fig", out_path, "--salt=1234"])
-    fig2sketch.run(args)
+    with patch.object(font, "get_webfont", side_effect=get_fixture_font):
+        fig2sketch.run(args)
 
     with ZipFile(out_path) as sketch:
         yield sketch
@@ -81,11 +92,11 @@ def test_document(sketch_doc):
         assert doc["fontReferences"] == [
             {
                 "_class": "fontReference",
-                "do_objectID": "CC5A46C8-DB4E-4481-A0D9-7F1971488367",
+                "do_objectID": "B55F0FA0-DEA9-4EF2-83FC-6AA8C0012F7D",
                 "fontData": {
                     "_class": "MSJSONFileReference",
                     "_ref_class": "MSFontData",
-                    "_ref": "fonts/f0b7cea3f659e72f3ea9285a4d60712878169c07",
+                    "_ref": INTER_FONT_PATH,
                 },
                 "fontFamilyName": "Inter",
                 "fontFileName": "Inter-Regular.ttf",
@@ -111,7 +122,7 @@ def test_document(sketch_doc):
     [
         "images/616d10a80971e08c6b43a164746afac1972c7ccc.png",
         "images/92e4d5e0c24ffd632c3db3264e62cc907c2f5e29",
-        "fonts/f0b7cea3f659e72f3ea9285a4d60712878169c07",
+        INTER_FONT_PATH,
     ],
 )
 def test_file_hashes(sketch_doc, img):
@@ -213,7 +224,7 @@ def test_files(sketch_doc):
         "images/616d10a80971e08c6b43a164746afac1972c7ccc.png",
         "images/92e4d5e0c24ffd632c3db3264e62cc907c2f5e29",
         "pages/8F292FCA-49C0-4E31-957E-93FB2D1A7231.json",
-        "fonts/f0b7cea3f659e72f3ea9285a4d60712878169c07",
+        INTER_FONT_PATH,
         "document.json",
         "user.json",
         "meta.json",

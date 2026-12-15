@@ -47,7 +47,7 @@ python src/fig2sketch.py --salt 12345678 example/shapes_party.fig output/output.
 
 ## Install
 
-Before moving forward, you need Python 3.10 or newer installed in your machine.
+Install Python 3.11 or newer before getting started.
 
 ```
 python -m venv .venv
