@@ -1383,3 +1383,25 @@ class TestConvertPropertiesToOverrides:
         ]
 
         assert instance.convert_properties_to_overrides(self.MASTER, properties) == []
+
+    def test_unknown_property_field_is_skipped(self, warnings):
+        master = {
+            "guid": (0, 1),
+            "name": "master",
+            "type": "SYMBOL",
+            "children": [
+                {
+                    "guid": (0, 2),
+                    "name": "slot layer",
+                    "componentPropRefs": [
+                        {"defID": (1, 2), "componentPropNodeField": "SLOT_CONTENT_ID"}
+                    ],
+                }
+            ],
+        }
+        properties = [{"defID": (1, 2), "value": {"textValue": {"characters": "slot"}}}]
+
+        assert instance.convert_properties_to_overrides(master, properties) == []
+        warnings.assert_called_once_with(
+            "SYM002", master, props=["SLOT_CONTENT_ID"], layers=["slot layer"]
+        )

@@ -326,10 +326,16 @@ CLIPPING_MODE = {
 
 
 def masking(fig_node: dict) -> _Masking:
+    mask_type = fig_node.get("maskType", "ALPHA")
+    if mask_type not in CLIPPING_MODE:
+        # Sketch only supports alpha and outline masks, so a luminance mask uses alpha
+        utils.log_conversion_warning("MASK001", fig_node, props=mask_type)
+        mask_type = "ALPHA"
+
     return {
         "shouldBreakMaskChain": False,
         "hasClippingMask": bool(fig_node.get("mask")),
-        "clippingMaskMode": CLIPPING_MODE[fig_node.get("maskType", "ALPHA")],
+        "clippingMaskMode": CLIPPING_MODE[mask_type],
     }
 
 

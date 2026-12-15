@@ -669,6 +669,19 @@ def find_symbol_master(root_symbol, guid_path, overrides):
     return current_symbol
 
 
+def find_layer_name(node, guid):
+    """Name of the layer a property is overridden on, for warning messages."""
+    if node.get("guid") == guid:
+        return node.get("name", str(guid))
+
+    for child in node.get("children", []):
+        name = find_layer_name(child, guid)
+        if name is not None:
+            return name
+
+    return None
+
+
 def convert_properties_to_overrides(fig_master, properties, guid_path=[]):
     """Convert .fig property assignments to overrides.
     This makes it easier to work with them in a unified way."""
@@ -678,7 +691,14 @@ def convert_properties_to_overrides(fig_master, properties, guid_path=[]):
         for ref_prop, ref_guid in find_refs(fig_master, prop["defID"]):
             field = ref_prop["componentPropNodeField"]
             if field not in PROPERTY_OVERRIDE_FIELDS:  # INHERIT_FILL_STYLE_ID
-                raise Exception(f"Unexpected property {field}")
+                # Newer files can reference properties Sketch has no override for (slots)
+                utils.log_conversion_warning(
+                    "SYM002",
+                    fig_master,
+                    props=[field],
+                    layers=[find_layer_name(fig_master, ref_guid) or str(ref_guid)],
+                )
+                continue
 
             value = property_value(prop, field)
             # Without a value (e.g. bound to a variable) the layer keeps the master's value

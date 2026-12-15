@@ -30,14 +30,16 @@ class KiwiReader:
         return uint
 
     def uint64(self):
+        # Eight groups of 7 bits followed by one full byte holding the top 8 bits, which
+        # is how the kiwi format stores 64 bit values
         uint = 0
-        shift = 0
-        for shift in range(0, 64, 7):
+        for shift in range(0, 56, 7):
             b = self.byte()
             uint |= (b & 127) << shift
             if b < 128:
-                break
+                return uint
 
+        uint |= self.byte() << 56
         return uint
 
     def int64(self):
@@ -189,7 +191,7 @@ def read_schema(reader):
 
 def decode(reader, type_converters):
     MIN_SUPPORTED_VERSIONS = 15
-    MAX_SUPPORTED_VERSION = 70
+    MAX_SUPPORTED_VERSION = 110
 
     fig_version, schema = read_schema(reader)
     if fig_version < MIN_SUPPORTED_VERSIONS:

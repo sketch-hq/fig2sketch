@@ -1,5 +1,7 @@
 import appdirs
 import os
+import re
+import urllib.error
 import urllib.request
 import urllib.parse
 import json
@@ -12,16 +14,104 @@ from zipfile import ZipFile
 fonts_cache_dir = appdirs.user_cache_dir("Fig2Sketch", "Sketch") + "/fonts"
 os.makedirs(fonts_cache_dir, exist_ok=True)
 
+# Google Fonts can be unreachable (firewall, region restrictions). Without a timeout the
+# conversion blocks forever, so fail fast and let the caller warn and continue.
+REQUEST_TIMEOUT = 5
+
+# Used when the list endpoint cannot be reached, see css_font_refs
+WEB_FONT_CSS_URL = "https://fonts.googleapis.com/css2?family="
+
+# Set once a request failed for a network reason: retrying for every font of the document
+# would make the conversion spend the timeout once per font. Reset per conversion.
+_webfonts_unreachable = False
+
 
 class FontNotFoundError(Exception):
     pass
 
 
+def reset_webfont_state() -> None:
+    global _webfonts_unreachable
+    _webfonts_unreachable = False
+
+
+def request(url: str) -> IO[bytes]:
+    """Open a URL, reporting network failures as FontNotFoundError and remembering them."""
+    global _webfonts_unreachable
+    try:
+        return urllib.request.urlopen(url, timeout=REQUEST_TIMEOUT)
+    except urllib.error.HTTPError as e:
+        # A server error or a proxy failure means the endpoint is not usable right now
+        if e.code >= 500 or e.code == 403:
+            _webfonts_unreachable = True
+            raise FontNotFoundError(f"Google Fonts answered with HTTP {e.code}")
+        raise
+    except urllib.error.URLError as e:
+        _webfonts_unreachable = True
+        raise FontNotFoundError(f"Could not reach Google Fonts: {e}")
+
+
 def retrieve_webfont_family(family):
+    if _webfonts_unreachable:
+        raise FontNotFoundError("Google Fonts is unreachable")
+
     WEB_FONT_LIST_URL = "https://fonts.google.com/download/list?family="
     list_url = WEB_FONT_LIST_URL + urllib.parse.quote(family)
-    list_response = urllib.request.urlopen(list_url)
-    return json.loads(bytearray(list_response.read())[5:])
+    with request(list_url) as list_response:
+        return json.loads(bytearray(list_response.read())[5:])
+
+
+def css_font_refs(family, subfamily):
+    """Get the font files for a single style from the Google Fonts CSS API.
+
+    The list endpoint above is not reachable everywhere, while the CSS API is, so it is
+    used as a fallback. The request has no user agent on purpose: the API then serves
+    static TTF files, which is what Sketch stores, instead of WOFF2.
+    """
+    weight = SUBFAMILY_WEIGHT.get(normalize_style(subfamily), 400)
+    style = "italic" if "italic" in subfamily.lower() else "normal"
+    css_url = WEB_FONT_CSS_URL + urllib.parse.quote(family) + f":ital,wght@0,{weight};1,{weight}"
+
+    with request(css_url) as response:
+        css = response.read().decode("utf8")
+
+    for block in re.findall(r"@font-face\s*{(.*?)}", css, re.S):
+        face_style = re.search(r"font-style:\s*(\w+)", block)
+        face_weight = re.search(r"font-weight:\s*(\d+)", block)
+        face_url = re.search(r"url\((.*?)\)", block)
+        if not (face_url and face_style and face_weight):
+            continue
+        if face_style.group(1) != style or int(face_weight.group(1)) != weight:
+            continue
+        return [{"filename": f"{family}-{subfamily}.ttf", "url": face_url.group(1)}]
+
+    raise FontNotFoundError(f"Could not find font {family} {subfamily} via the CSS API")
+
+
+def normalize_style(subfamily):
+    # "Bold Italic" is the bold weight, the italic part is handled separately
+    style = subfamily.lower().replace("italic", "").replace("oblique", "")
+    return re.sub(r"[\s-]", "", style)
+
+
+SUBFAMILY_WEIGHT = {
+    "thin": 100,
+    "hairline": 100,
+    "extralight": 200,
+    "ultralight": 200,
+    "light": 300,
+    "regular": 400,
+    "normal": 400,
+    "book": 400,
+    "medium": 500,
+    "semibold": 600,
+    "demibold": 600,
+    "bold": 700,
+    "extrabold": 800,
+    "ultrabold": 800,
+    "black": 900,
+    "heavy": 900,
+}
 
 
 def download_webfonts(font_file_urls):
@@ -34,7 +124,12 @@ def download_webfonts(font_file_urls):
 
         font_file_path = f"{fonts_cache_dir}/{filename}"
         if not os.path.exists(font_file_path):
-            urllib.request.urlretrieve(fi["url"], font_file_path)
+            # Write next to the final path first so an interrupted download is not cached
+            partial_path = f"{font_file_path}.part"
+            with request(fi["url"]) as response:
+                with open(partial_path, "wb") as font_file:
+                    font_file.write(response.read())
+            os.replace(partial_path, font_file_path)
 
         font_files.append(font_file_path)
 
@@ -42,8 +137,19 @@ def download_webfonts(font_file_urls):
 
 
 def get_webfont(family, subfamily):
-    family_list = retrieve_webfont_family(family)
-    font_files = download_webfonts(family_list["manifest"]["fileRefs"])
+    font_refs = None
+    if not _webfonts_unreachable:
+        try:
+            family_list = retrieve_webfont_family(family)
+            font_refs = family_list["manifest"]["fileRefs"]
+        except FontNotFoundError:
+            # The list endpoint is unreachable, the CSS API handles one style at a time
+            font_refs = None
+
+    if font_refs is None:
+        font_refs = css_font_refs(family, subfamily)
+
+    font_files = download_webfonts(font_refs)
 
     for font_file_path in font_files:
         font_file = open(font_file_path, "rb")
