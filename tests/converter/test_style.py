@@ -5,7 +5,7 @@ from converter import tree
 from converter.context import context
 from converter.style import *
 from figformat import fig2tree
-from sketchformat.layer_group import AbstractLayerGroup, Group
+from sketchformat.layer_group import AbstractLayerGroup, Group, GroupBehavior
 from sketchformat.layer_shape import Oval, Rectangle
 from sketchformat.serialize.json import convert_object
 
@@ -571,6 +571,93 @@ class TestConvertImageFill:
         assert image.frame.height == 200
         assert image.frame.x == -50
         assert image.frame.y == 400
+
+    def cropped_image_frame(self, **extra):
+        return {
+            **FIG_BASE,
+            "type": "FRAME",
+            "resizeToFit": False,
+            "fillPaints": [
+                {
+                    "type": "IMAGE",
+                    "image": {"filename": "abcdef"},
+                    "visible": True,
+                    "imageScaleMode": "FILL",
+                    "transform": Matrix([[2, 0, 1], [0, 0.5, -2], [0, 0, 1]]),
+                    "originalImageWidth": 100,
+                    "originalImageHeight": 100,
+                }
+            ],
+            **extra,
+        }
+
+    @pytest.mark.usefixtures("no_prototyping")
+    def test_cropped_image_on_frame_without_children(self):
+        group = tree.convert_node(
+            self.cropped_image_frame(cornerRadius=10, rectangleCornerRadiiIndependent=False),
+            "CANVAS",
+        )
+
+        assert isinstance(group, Group)
+        # An empty mask would hide the image above it, so the frame mask is given a
+        # rectangle of the frame's bounds and corners for content
+        mask = group.layers[0]
+        assert isinstance(mask, Group)
+        assert mask.groupBehavior == GroupBehavior.FRAME
+        assert mask.hasClippingMask
+        assert len(mask.layers) == 1
+        bounds = mask.layers[0]
+        assert isinstance(bounds, Rectangle)
+        assert bounds.frame.width == 100
+        assert bounds.frame.height == 100
+        assert [p.cornerRadius for p in bounds.points] == [10, 10, 10, 10]
+
+        image = group.layers[1]
+        assert isinstance(image, Rectangle)
+        assert image.style.fills[0].image._ref == "images/abcdef"
+
+    @pytest.mark.usefixtures("no_prototyping")
+    def test_cropped_image_on_frame_with_children(self):
+        group = tree.convert_node(
+            self.cropped_image_frame(children=[{**FIG_BASE, "type": "RECTANGLE"}]),
+            "CANVAS",
+        )
+
+        # With layers inside, the frame still masks with its content
+        mask = group.layers[0]
+        assert isinstance(mask, Group)
+        assert mask.hasClippingMask
+        assert len(mask.layers) == 1
+
+    def test_cropped_image_on_empty_frame_keeps_prototype_information(self):
+        # Only the frame conversion emits a frame's prototype information, so the mask
+        # has to stay a frame. no_prototyping is deliberately not used here
+        frame = self.cropped_image_frame(
+            guid=(0, 4),
+            parent={"guid": (0, 3)},
+            prototypeStartingPoint={"name": "Flow 1", "description": ""},
+        )
+        canvas = {
+            **FIG_BASE,
+            "type": "CANVAS",
+            "guid": (0, 3),
+            "resizeToFit": False,
+            "children": [frame],
+            "prototypeDevice": {
+                "type": "PRESET",
+                "size": {"x": 393.0, "y": 852.0},
+                "presetIdentifier": "APPLE_IPHONE_14_PRO_SPACEBLACK",
+                "rotation": "NONE",
+            },
+        }
+        context.init(None, {(0, 3): canvas, (0, 4): frame}, "DISPLAY_P3")
+
+        crop_group = tree.convert_node(canvas, "DOCUMENT").layers[0]
+
+        mask = crop_group.layers[0]
+        assert isinstance(mask, Group)
+        assert mask.isFlowHome is True
+        assert mask.prototypeViewport.name == "APPLE_IPHONE_14_PRO_SPACEBLACK"
 
 
 class TestUnsupportedEffectsInTree:
