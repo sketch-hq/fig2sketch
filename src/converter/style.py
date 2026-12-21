@@ -63,6 +63,17 @@ GLASS_RADIUS_SCALING_FACTOR = 0.5
 GLASS_DEPTH_SCALING_FACTOR = 0.02
 GLASS_DISTORTION_SCALING_FACTOR = 0.01
 
+# The node-level keys that give a rectangle its corner radii and smoothing
+CORNER_KEYS = (
+    "cornerRadius",
+    "rectangleCornerRadiiIndependent",
+    "rectangleTopLeftCornerRadius",
+    "rectangleTopRightCornerRadius",
+    "rectangleBottomRightCornerRadius",
+    "rectangleBottomLeftCornerRadius",
+    "cornerSmoothing",
+)
+
 
 def convert(fig_node: dict) -> Style:
     sketch_style = Style(
@@ -237,6 +248,12 @@ def convert_crop_image_to_mask(fig_node: dict) -> None:
 
     content["fillPaints"] = other_fills
     content["transform"] = Matrix([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+    if content.get("type") == "FRAME" and not content.get("children"):
+        # A frame with nothing inside would be an empty group, which as a mask hides
+        # everything above it. Its own bounds are what crop the fill in Figma, so they
+        # stand in for its content. The frame is kept rather than turned into that
+        # rectangle: it carries the layer's identity and prototype information
+        content["children"] = [bounds_layer(fig_node)]
 
     old = copy.copy(fig_node)
     fig_node.clear()
@@ -299,6 +316,29 @@ def cropped_image_layer(fig_node: dict, fill: dict) -> dict:
     del image_layer["fillPaints"][0]["transform"]
 
     return image_layer
+
+
+def bounds_layer(fig_node: dict) -> dict:
+    """A rectangle covering the node, with its corner radii."""
+    bounds = {
+        "type": "RECTANGLE",
+        "name": f'{fig_node["name"]} (bounds)',
+        "guid": fig_node["guid"] + (2, 0),
+        "size": dict(fig_node["size"]),
+        "transform": Matrix([[1, 0, 0], [0, 1, 0], [0, 0, 1]]),
+        "locked": fig_node.get("locked", False),
+        "visible": fig_node.get("visible", True),
+        "horizontalConstraint": fig_node.get("horizontalConstraint", "MIN"),
+        "verticalConstraint": fig_node.get("verticalConstraint", "MIN"),
+        "blendMode": fig_node.get("blendMode", "NORMAL"),
+        "opacity": fig_node.get("opacity", 1),
+        "fillPaints": [],
+    }
+    for key in CORNER_KEYS:
+        if key in fig_node:
+            bounds[key] = fig_node[key]
+
+    return bounds
 
 
 def convert_color(color: dict, opacity: Optional[float] = None) -> Color:
